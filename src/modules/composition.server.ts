@@ -34,7 +34,7 @@ import {
   N8nMachineAuthenticator,
   type N8nRequestContext
 } from './integrations/n8n/server'
-import { ChatOpenAI } from '@langchain/openai'
+import { createAgentChefGenerator, createAgentNutritionEstimator } from './recipes/server'
 import { RecordClientEventService } from './observability'
 import { StructuredClientEventLogger } from './observability/server'
 import { GetReleasesService } from './releases'
@@ -44,13 +44,8 @@ import {
   createDeterministicChefGenerator,
   createDeterministicNutritionEstimator,
   createFirebaseAdminListAuthorizationRepository,
-  createFirebaseAdminRecipeRepository,
-  createJsonTextChefGenerator,
-  createJsonTextNutritionEstimator,
-  createStructuredModelChefGenerator,
-  createStructuredModelNutritionEstimator
+  createFirebaseAdminRecipeRepository
 } from './recipes/server'
-import { recipeNutritionResponseSchema, recipeSuggestionResponseSchema } from './recipes'
 import { ReceiptCommandService, ScanReceiptFileService, ScanReceiptUrlService } from './receipts'
 import { FirebaseAdminReceiptImageRepository, FirebaseAdminReceiptRepository, N8nReceiptScanner, SafeReceiptUrlFetcher } from './receipts/server'
 import { ApplicationError } from './shared'
@@ -488,37 +483,14 @@ export class ServerComposition {
           : provider === 'xai'
             ? { baseURL: this.options.environment.PERSONAL_CHEF_BASE_URL || 'https://api.x.ai/v1' }
             : undefined
-      const chatModel = apiKey
-        ? new ChatOpenAI({
-            model,
-            apiKey,
-            configuration,
-            temperature: 0.2,
-            maxRetries: 0,
-            timeout: 25_000
-          })
-        : null
-      const generator = chatModel
-        ? provider === 'groq'
-          ? createJsonTextChefGenerator(chatModel)
-          : createStructuredModelChefGenerator(
-              chatModel.withStructuredOutput(recipeSuggestionResponseSchema, {
-                name: 'personal_chef_recipe_suggestions',
-                strict: true
-              })
-            )
+      const agentProvider = apiKey ? { apiKey, model, baseURL: configuration?.baseURL } : null
+      const generator = agentProvider
+        ? createAgentChefGenerator(agentProvider)
         : this.options.environment.FRIDGE_DEMO_MODE === 'true'
           ? createDeterministicChefGenerator()
           : { invoke: async () => { throw new ApplicationError('unavailable', 'Recipe provider is not configured') } }
-      const nutritionEstimator = chatModel && this.options.environment.PERSONAL_CHEF_NUTRITION_ENABLED === 'true'
-        ? provider === 'groq'
-          ? createJsonTextNutritionEstimator(chatModel)
-          : createStructuredModelNutritionEstimator(
-              chatModel.withStructuredOutput(recipeNutritionResponseSchema, {
-                name: 'personal_chef_recipe_nutrition',
-                strict: true
-              })
-            )
+      const nutritionEstimator = agentProvider && this.options.environment.PERSONAL_CHEF_NUTRITION_ENABLED === 'true'
+        ? createAgentNutritionEstimator(agentProvider)
         : createDeterministicNutritionEstimator()
 
       this.suggestRecipesService = new SuggestRecipesService(

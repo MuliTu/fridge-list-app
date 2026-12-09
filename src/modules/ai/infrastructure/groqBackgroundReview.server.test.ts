@@ -26,7 +26,7 @@ it('minimizes the outbound payload and grounds results across sublists', async (
     new Map([[items[0].key, Date.parse('2026-09-01T00:00:00Z')]]))
   const [url, request] = send.mock.calls[0]
   expect(url).toBe('https://api.groq.com/openai/v1/chat/completions')
-  expect(request.signal).toBe(signal)
+  expect(request.signal?.aborted).toBe(false)
   const body = JSON.parse(String(request.body))
   expect(body.model).toBe('openai/gpt-oss-20b')
   expect(body.response_format.json_schema.strict).toBe(true)
