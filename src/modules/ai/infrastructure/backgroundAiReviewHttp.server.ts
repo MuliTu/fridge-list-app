@@ -267,11 +267,12 @@ export const createBackgroundAiReviewHandler = ({
     return status('disabled', 404)
   }
   const isDemo = environment.FRIDGE_DEMO_MODE === 'true'
+  const localOpenAI = isDemo && environment.FRIDGE_LOCAL_OPENAI === 'true' && environment.NODE_ENV === 'development'
   if (isDemo && (environment.NODE_ENV !== 'development' || listId !== environment.BACKGROUND_AI_REVIEW_SYNTHETIC_LIST_ID)) {
     return status('disabled', 404)
   }
   try {
-    const apiKey = isDemo
+    const apiKey = isDemo && !localOpenAI
       ? await withDeadline(() => readFile(environment.BACKGROUND_AI_REVIEW_SYNTHETIC_CREDENTIAL_FILE ?? '', 'utf8').then((key) => key.trim()), firebaseTimeout, request.signal)
       : environment.OPENAI_BACKGROUND_REVIEW_API_KEY?.trim() || environment.OPENAI_API_KEY?.trim()
     if (!apiKey) return status('unavailable', 503)
@@ -293,7 +294,7 @@ export const createBackgroundAiReviewHandler = ({
         const db = database()
         const authorization = new FirebaseAdminListAuthorizationRepository(db)
         await firebase(() => authorization.assertAccessible(principal, listId, 'write'))
-        if (request.method === 'GET') return Response.json({ enabled: true, synthetic: isDemo }, { headers: responseHeaders })
+        if (request.method === 'GET') return Response.json({ enabled: true, synthetic: isDemo && !localOpenAI }, { headers: responseHeaders })
         if (request.method === 'PUT') return applyReview(db, mutateList ?? createListMutation(db.app, environment.FIREBASE_DATABASE_URL ?? ''), listId, principal, requestedAt, input, attemptSignal)
 
         const parsed = backgroundReviewRequestSchema.safeParse(input)
@@ -305,7 +306,7 @@ export const createBackgroundAiReviewHandler = ({
         if (initial.items.length === 0) return status('ineligible', 422)
         // The demo permits only rows marked by the isolated fixture. A copied
         // grocery record or a browser-supplied arbitrary body cannot reach OpenAI.
-        if (isDemo && initial.items.some(({ item }) => !/^Synthetic grocery [0-9]{1,4}$/.test(item))) {
+        if (isDemo && !localOpenAI && initial.items.some(({ item }) => !/^Synthetic grocery [0-9]{1,4}$/.test(item))) {
           return status('ineligible', 422)
         }
 

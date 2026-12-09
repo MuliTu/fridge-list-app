@@ -35,7 +35,7 @@ export const createAgentChefGenerator = (provider: AgentProviderOptions): Person
       return recipeSuggestionResponseSchema.parse({
         ...output,
         recipes: output.recipes.map((recipe, index) => ({
-          ...recipe, id: `recipe-${index + 1}`, servings: request.servings, mealType: request.mealType,
+          ...recipe, chefNotes: recipe.chefNotes?.trim() || null, id: `recipe-${index + 1}`, servings: request.servings, mealType: request.mealType,
           selectedProducts: request.products, assumedBasics: [],
           ingredients: recipe.ingredients.map((ingredient) => ({ ...ingredient, fromSelectedProducts: true, pantryBasic: false })),
           nutrition: emptyRecipeNutrition, image: { url: null, alt: recipe.title },

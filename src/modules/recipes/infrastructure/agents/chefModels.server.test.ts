@@ -38,3 +38,11 @@ it('runs nutrition only with explicit weights and validates returned recipe IDs'
   expect(result.recipes[0].nutrition.calories).toBeNull()
   expect(result.warnings).toContain('Nutrition estimates are unavailable; no values were invented.')
 })
+
+it('normalizes an empty model chef note to null before domain validation', async () => {
+  const generator = createAgentChefGenerator({ apiKey: 'test', model: 'test', fetch: async () => response({
+    recipes: [{ ...recipe, chefNotes: '   ' }], warnings: []
+  }) })
+  const result = await runChefWorkflow(generator)({ ...request, runId: 'empty-note' })
+  expect(result.recipes[0].chefNotes).toBeNull()
+})

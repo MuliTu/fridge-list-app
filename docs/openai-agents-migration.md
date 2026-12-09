@@ -21,3 +21,11 @@ Validation uses the real SDK with synthetic HTTP responses, including refusal/in
 - The legacy Studio entry point also uses the new OpenAI agent model adapters. Other unrelated AI features are outside this migration.
 
 No deployed secrets or production settings are changed by this PR. Set the OpenAI keys in the deployment environment before rollout.
+
+## Local live OpenAI testing
+
+Keep `.env.demo` identical to `.env.demo.example` and start the local Firebase emulators with `npm run demo:emulators`. Put `OPENAI_API_KEY` in the ignored `.env.openai.local` file, then use `npm run local:openai`. This command reads only allowlisted OpenAI settings from that file and starts a loopback development server with local Firebase. It does not load household `.env.local` or production Firebase credentials.
+
+This is an explicit opt-in to send local grocery data to OpenAI. The ordinary `demo:dev` path remains offline and rejects credentials. Live mode permits only OpenAI keys, requires matching development flags and the exact emulator configuration, and enables review for `owner@example_test`. The browser still requires review consent; copied real names are allowed only in the explicit live mode. Do not run `demo:seed` or `demo:smoke` after importing personal local data: those commands reset the local fixtures.
+
+A live authenticated API check produced three Hebrew recipes and a household review over 177 local products. It exposed and fixed empty chef notes (normalized to null) and unreliable duplicate results from compact positional rows. Review now sends named product objects, requests low reasoning effort and explicitly distinguishes equivalent products from related products/substitutes. A follow-up review matched the singular/plural pear pair without the earlier false pairs. This is an observed sample, not a guarantee of model accuracy; suggestions still require review and explicit confirmation.

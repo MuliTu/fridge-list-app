@@ -29,11 +29,11 @@ it('minimizes the outbound payload and grounds results across sublists', async (
   expect(request.signal?.aborted).toBe(false)
   const body = JSON.parse(String(request.body))
   expect(body.model).toBe('gpt-5.4-mini')
+  expect(body.reasoning_effort).toBe('low')
   expect(body.response_format.json_schema.strict).toBe(true)
   expect(JSON.parse(body.messages[1].content)).toEqual({
     language: 'en',
-    items: [['1', items[0].item, 0, 0], ['2', items[1].item, 0, 0],
-      ['3', items[2].item, 0, 1], ['4', items[3].item, 1, 0]]
+    items: items.map((item, index) => ({ id: String(index + 1), name: item.item, sublist: index === 3 ? 1 : 0, purchased: item.bought }))
   })
   expect(JSON.stringify(body)).not.toMatch(/secret-id|private sublist|test-key|2026-09-01|1788220800000/)
   expect(result.duplicates).toEqual([{ keepKey: items[2].key, removeKeys: [items[0].key, items[3].key, items[1].key], reason: 'Kept the purchased item' }])
@@ -342,9 +342,9 @@ it('sends every category and grounds model moves and new categories against the 
   const body = JSON.parse(String(send.mock.calls[0][1].body))
   expect(JSON.parse(body.messages[1].content)).toEqual({
     language: 'he', categories, items: [
-      ['1', 'מלח לימון', 0, 0, null],
-      ['2', 'סרט הדבקה', 0, 1, null],
-      ['3', 'פלפל שחור', 0, 1, 'מזווה']
+      { id: '1', name: 'מלח לימון', sublist: 0, purchased: false, category: null },
+      { id: '2', name: 'סרט הדבקה', sublist: 0, purchased: true, category: null },
+      { id: '3', name: 'פלפל שחור', sublist: 0, purchased: true, category: 'מזווה' }
     ]
   })
   expect(result.categoryChanges).toEqual([move('salt', 'מזווה', false), move('tape', 'ציוד לבית', true)])

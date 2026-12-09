@@ -43,3 +43,9 @@ test('opens only the nominated synthetic review route during an opt-in run', () 
   assert.equal(demoRequestPolicy(path, 'demo@example_test'), true)
   assert.equal(demoRequestPolicy('/api/ai/analyze', 'demo@example_test'), false)
 })
+
+test('opt-in review permits the nominated local bell feed but not finding mutations', () => {
+  assert.equal(demoRequestPolicy('/api/lists/owner@example_test/duplicate-findings', 'owner@example_test'), true)
+  assert.equal(demoRequestPolicy('/api/lists/other/duplicate-findings', 'owner@example_test'), false)
+  assert.equal(demoRequestPolicy('/api/lists/owner@example_test/duplicate-findings/id', 'owner@example_test'), false)
+})

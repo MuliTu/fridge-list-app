@@ -22,6 +22,7 @@
     "demo:check": "node scripts/check-demo-config.mjs",
     "test:demo-config": "node --test scripts/check-demo-config.test.mjs scripts/demo-server-safety.test.mjs",
     "demo:dev": "node scripts/run-demo.mjs",
+    "local:openai": "node scripts/run-local-openai.mjs",
     "demo:build": "node scripts/build-demo.mjs",
     "test:demo-build": "node --test scripts/demo-build-network.test.mjs",
     "demo:emulators": "firebase emulators:start --project demo-fridge-list --config firebase.demo.json --only auth,database,firestore",

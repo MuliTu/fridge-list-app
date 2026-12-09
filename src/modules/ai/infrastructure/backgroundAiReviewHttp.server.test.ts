@@ -718,3 +718,20 @@ it('does not use legacy Groq keys when OpenAI is not configured', async () => {
   expect((await test.request()).status).toBe(503)
   expect(test.analyze).not.toHaveBeenCalled()
 })
+
+it('supports copied grocery names only in explicit development OpenAI mode and preserves browser consent', async () => {
+  const test = setup('owner', { ...environment, FRIDGE_DEMO_MODE: 'true', NODE_ENV: 'development',
+    FRIDGE_LOCAL_OPENAI: 'true', BACKGROUND_AI_REVIEW_SYNTHETIC_LIST_ID: 'list' })
+  const ref = test.ref.getMockImplementation()!
+  test.ref.mockImplementation((path: string) => ref(path === '_server/backgroundAiReview/syntheticOpenAI' ? '_server/backgroundAiReview/openai' : path))
+  expect(await (await test.request('GET')).json()).toEqual({ enabled: true, synthetic: false })
+  expect((await test.request()).status).toBe(200)
+  expect(test.analyze).toHaveBeenCalledTimes(1)
+})
+
+it('refuses local live review outside development', async () => {
+  const test = setup('owner', { ...environment, FRIDGE_DEMO_MODE: 'true', NODE_ENV: 'production',
+    FRIDGE_LOCAL_OPENAI: 'true', BACKGROUND_AI_REVIEW_SYNTHETIC_LIST_ID: 'list' })
+  expect((await test.request()).status).toBe(404)
+  expect(test.analyze).not.toHaveBeenCalled()
+})

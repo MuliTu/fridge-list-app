@@ -16,6 +16,7 @@ export const runReadOnlyAgent = async (options: AgentProviderOptions & {
   input: string | AgentInputItem[]
   outputType?: AgentOutputType
   signal?: AbortSignal
+  reasoningEffort?: 'low'
   maxTokens?: number
 }): Promise<unknown> => {
   options.signal?.throwIfAborted()
@@ -44,6 +45,7 @@ export const runReadOnlyAgent = async (options: AgentProviderOptions & {
     outputType: options.outputType,
     modelSettings: {
       store: false,
+      ...(options.reasoningEffort ? { reasoning: { effort: options.reasoningEffort } } : {}),
       // Reasoning-capable Chat Completions models require max_completion_tokens.
       providerData: { max_completion_tokens: options.maxTokens }
     }
