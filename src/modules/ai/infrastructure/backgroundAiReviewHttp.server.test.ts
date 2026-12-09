@@ -11,7 +11,7 @@ import { withDeadline } from '../../../lib/withDeadline'
 import type { App } from 'firebase-admin/app'
 import { backgroundReviewItems } from '../domain/backgroundAiReview'
 import { createBackgroundAiReviewHandler } from './backgroundAiReviewHttp.server'
-import { GroqRateLimitError, reviewWithGroq } from './groqBackgroundReview.server'
+import { OpenAIReviewRateLimitError, reviewWithOpenAI } from './openaiBackgroundReview.server'
 
 const entries = [
   { key: 'one', item: 'Milk', bought: false, list_name: null },
@@ -21,7 +21,7 @@ const groceries = Object.fromEntries(entries.map(({ key, ...item }) => [key, ite
 const version = createHash('sha256').update(JSON.stringify(backgroundReviewItems(entries))).digest('hex')
 const operationId = '61a46801-6bd9-43c0-8c6d-c7d3793e53ba'
 const result = { mode: 'list_review' as const, duplicates: [], renames: [] }
-const environment = { BACKGROUND_AI_REVIEW_ENABLED: 'true', GROQ_BACKGROUND_REVIEW_API_KEY: 'test' }
+const environment = { BACKGROUND_AI_REVIEW_ENABLED: 'true', OPENAI_BACKGROUND_REVIEW_API_KEY: 'test' }
 
 function setup(uid: string | null = 'owner', env: NodeJS.ProcessEnv = environment) {
   let quota: unknown
@@ -69,7 +69,7 @@ function setup(uid: string | null = 'owner', env: NodeJS.ProcessEnv = environmen
         }
       })
     }
-    if (path === '_server/backgroundAiReview/groq') return { transaction: quotaTransaction }
+    if (path === '_server/backgroundAiReview/openai') return { transaction: quotaTransaction }
     if (path === 'users/list') return {
       child: () => ({ push: () => ({ key: `event-${++operation}` }) }),
       transaction: listTransaction
@@ -87,7 +87,7 @@ function setup(uid: string | null = 'owner', env: NodeJS.ProcessEnv = environmen
       }
     }
   })
-  const analyze = jest.fn<ReturnType<typeof reviewWithGroq>, Parameters<typeof reviewWithGroq>>(async () => result)
+  const analyze = jest.fn<ReturnType<typeof reviewWithOpenAI>, Parameters<typeof reviewWithOpenAI>>(async () => result)
   const mutateList: MutateList = async (_listId, mutate, options) => withDeadline(async (signal) => {
     let change: ReturnType<typeof mutate>
     const applied = await listTransaction((value) => {
@@ -120,7 +120,7 @@ it.each([
   ['anonymous', null, environment, 401],
   ['viewer', 'viewer', environment, 403],
   ['unrelated', 'unrelated', environment, 403]
-])('denies %s without reading groceries or calling Groq', async (_label, uid, env, code) => {
+])('denies %s without reading groceries or calling OpenAI', async (_label, uid, env, code) => {
   const test = setup(uid, env)
   expect((await test.request()).status).toBe(code)
   expect(test.getGroceries).not.toHaveBeenCalled()
@@ -148,7 +148,7 @@ it('checks household scope and shares provider cooldown across handler instances
 
 it('extends shared cooldown on a provider 429 and never calls twice within the same request', async () => {
   const test = setup()
-  test.analyze.mockRejectedValueOnce(new GroqRateLimitError(70))
+  test.analyze.mockRejectedValueOnce(new OpenAIReviewRateLimitError(70))
   const response = await test.request()
   expect(response.status).toBe(429)
   expect(response.headers.get('Retry-After')).toBe('70')
@@ -249,11 +249,11 @@ it('spaces dispatches after delayed preflight, including a concurrent claimant',
   } finally { jest.useRealTimers() }
 })
 
-it('supports the existing Groq key with a dedicated override taking precedence', async () => {
-  const shared = setup('owner', { BACKGROUND_AI_REVIEW_ENABLED: 'true', GROQ_API_KEY: 'shared-test' })
+it('supports the existing OpenAI key with a dedicated override taking precedence', async () => {
+  const shared = setup('owner', { BACKGROUND_AI_REVIEW_ENABLED: 'true', OPENAI_API_KEY: 'shared-test' })
   expect((await shared.request()).status).toBe(200)
   expect(shared.analyze.mock.calls[0]).toContain('shared-test')
-  const dedicated = setup('owner', { ...environment, GROQ_API_KEY: 'shared-test' })
+  const dedicated = setup('owner', { ...environment, OPENAI_API_KEY: 'shared-test' })
   expect((await dedicated.request()).status).toBe(200)
   expect(dedicated.analyze.mock.calls[0]).toContain('test')
 })
@@ -337,7 +337,7 @@ it('does not extend the provider retry timestamp when finalization is delayed', 
       await new Promise((resolve) => setTimeout(resolve, 2000))
       return transact(update)
     })
-    test.analyze.mockRejectedValueOnce(new GroqRateLimitError(70))
+    test.analyze.mockRejectedValueOnce(new OpenAIReviewRateLimitError(70))
     const pending = test.request()
     await jest.advanceTimersByTimeAsync(2000)
     const limited = await pending
@@ -439,7 +439,7 @@ it.each([
   })
   const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] })
   test.analyze.mockImplementationOnce((key, items, language, signal, _send, history) =>
-    reviewWithGroq(key, items, language, signal, send, history))
+    reviewWithOpenAI(key, items, language, signal, send, history))
 
   const response = await test.request()
   expect(response.status).toBe(200)
@@ -458,7 +458,7 @@ it('applies a proposed spelling correction only for an authorized editor confirm
     ...result, renames: [{ key: '1', currentName: 'Tomatos', suggestedName: 'Tomatoes', reason: 'Correct spelling' }]
   }
   const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(proposed) } }] })
-  test.analyze.mockImplementationOnce((key, items, language, signal) => reviewWithGroq(key, items, language, signal, send))
+  test.analyze.mockImplementationOnce((key, items, language, signal) => reviewWithOpenAI(key, items, language, signal, send))
 
   const response = await test.request('POST', { version: reviewVersion, language: 'en' })
   expect(response.status).toBe(200)
@@ -607,7 +607,7 @@ it.each([
   }
   const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(providerResult) } }] })
   test.analyze.mockImplementationOnce((key, groceries, language, signal, _send, history, categories) =>
-    reviewWithGroq(key, groceries, language, signal, send, history, categories))
+    reviewWithOpenAI(key, groceries, language, signal, send, history, categories))
 
   const scanned = await test.request('POST', { version: reviewVersion, language: 'he' })
   expect(scanned.status).toBe(200)
@@ -640,7 +640,7 @@ it('protects distinct brands within a newly reviewed named sublist', async () =>
   }
   const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(providerResult) } }] })
   test.analyze.mockImplementationOnce((key, groceries, language, signal, _send, history, categories) =>
-    reviewWithGroq(key, groceries, language, signal, send, history, categories))
+    reviewWithOpenAI(key, groceries, language, signal, send, history, categories))
 
   const scanned = await test.request('POST', { version: reviewVersion, language: 'en' })
   expect(scanned.status).toBe(200)
@@ -666,7 +666,7 @@ it('keeps named-sublist brand identity while accepting a recognized name correct
     ]
   }
   const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(proposed) } }] })
-  test.analyze.mockImplementationOnce((key, items, language, signal) => reviewWithGroq(key, items, language, signal, send))
+  test.analyze.mockImplementationOnce((key, items, language, signal) => reviewWithOpenAI(key, items, language, signal, send))
   const scan = await test.request('POST', { version: reviewVersion, language: 'he' })
   expect(scan.status).toBe(200)
   expect((await scan.json()).result.renames).toEqual([{ ...proposed.renames[2], key: 'tomato' }])
@@ -711,4 +711,27 @@ it('rejects named-sublist removals when an equivalent row would no longer surviv
     two: expect.objectContaining({ item: 'טבעות זיתים', list_name: null }),
     distinct: groceries.distinct
   })
+})
+
+it('does not use legacy Groq keys when OpenAI is not configured', async () => {
+  const test = setup('owner', { BACKGROUND_AI_REVIEW_ENABLED: 'true', GROQ_API_KEY: 'legacy', GROQ_BACKGROUND_REVIEW_API_KEY: 'legacy-review' })
+  expect((await test.request()).status).toBe(503)
+  expect(test.analyze).not.toHaveBeenCalled()
+})
+
+it('supports copied grocery names only in explicit development OpenAI mode and preserves browser consent', async () => {
+  const test = setup('owner', { ...environment, FRIDGE_DEMO_MODE: 'true', NODE_ENV: 'development',
+    FRIDGE_LOCAL_OPENAI: 'true', BACKGROUND_AI_REVIEW_SYNTHETIC_LIST_ID: 'list' })
+  const ref = test.ref.getMockImplementation()!
+  test.ref.mockImplementation((path: string) => ref(path === '_server/backgroundAiReview/syntheticOpenAI' ? '_server/backgroundAiReview/openai' : path))
+  expect(await (await test.request('GET')).json()).toEqual({ enabled: true, synthetic: false })
+  expect((await test.request()).status).toBe(200)
+  expect(test.analyze).toHaveBeenCalledTimes(1)
+})
+
+it('refuses local live review outside development', async () => {
+  const test = setup('owner', { ...environment, FRIDGE_DEMO_MODE: 'true', NODE_ENV: 'production',
+    FRIDGE_LOCAL_OPENAI: 'true', BACKGROUND_AI_REVIEW_SYNTHETIC_LIST_ID: 'list' })
+  expect((await test.request()).status).toBe(404)
+  expect(test.analyze).not.toHaveBeenCalled()
 })

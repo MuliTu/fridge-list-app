@@ -26,3 +26,12 @@ describe('isolated demo runtime', () => {
     }
   })
 })
+
+it('allows explicitly enabled local OpenAI while retaining emulator and credential boundaries', () => {
+  const local = { ...configuration, NODE_ENV: 'development', FRIDGE_LOCAL_OPENAI: 'true', OPENAI_API_KEY: 'test' }
+  expect(() => assertDemoRuntimeEnvironment(local, local)).not.toThrow()
+  for (const patch of [{ NODE_ENV: 'production' }, { FRIDGE_LOCAL_OPENAI: undefined }, { GROQ_API_KEY: 'test' }, { FIREBASE_DATABASE_EMULATOR_HOST: 'remote:9000' }]) {
+    expect(() => assertDemoRuntimeEnvironment({ ...local, ...patch }, { ...local, ...patch })).toThrow()
+  }
+  expect(() => assertDemoRuntimeEnvironment(local, configuration)).toThrow()
+})

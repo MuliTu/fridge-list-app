@@ -288,3 +288,27 @@ describe('ServerComposition', () => {
     )
   })
 })
+
+it('selects only OpenAI for chef and guardian despite legacy provider settings', () => {
+  const appSpy = jest.spyOn(identityServer, 'getFirebaseAdminApp').mockReturnValue({} as never)
+  const recipeRepoSpy = jest.spyOn(recipeServer, 'createFirebaseAdminRecipeRepository').mockReturnValue({} as never)
+  const authSpy = jest.spyOn(recipeServer, 'createFirebaseAdminListAuthorizationRepository').mockReturnValue({} as never)
+  const semanticRepoSpy = jest.spyOn(groceryServer, 'createFirebaseAdminSemanticGroceryRepository').mockReturnValue({} as never)
+  const chefSpy = jest.spyOn(recipeServer, 'createAgentChefGenerator').mockReturnValue({ invoke: jest.fn() })
+  const nutritionSpy = jest.spyOn(recipeServer, 'createAgentNutritionEstimator').mockReturnValue({ invoke: jest.fn() })
+  const guardianSpy = jest.spyOn(groceryServer, 'createOpenAIGuardianModel').mockReturnValue({ invoke: jest.fn() })
+  try {
+    const composition = new ServerComposition({ environment: { ...completeEnvironment,
+      OPENAI_API_KEY: 'openai-test', GROQ_API_KEY: 'legacy', XAI_API_KEY: 'legacy',
+      PERSONAL_CHEF_PROVIDER: 'groq', PERSONAL_CHEF_BASE_URL: 'https://legacy.example/v1',
+      PERSONAL_CHEF_NUTRITION_ENABLED: 'true'
+    } })
+    composition.getSuggestRecipesService()
+    composition.getSemanticGroceryMatchService()
+    expect(chefSpy).toHaveBeenCalledWith({ apiKey: 'openai-test', model: 'gpt-5.4-mini' })
+    expect(nutritionSpy).toHaveBeenCalledWith({ apiKey: 'openai-test', model: 'gpt-5.4-mini' })
+    expect(guardianSpy).toHaveBeenCalledWith('openai-test')
+  } finally {
+    for (const spy of [appSpy, recipeRepoSpy, semanticRepoSpy, authSpy, chefSpy, nutritionSpy, guardianSpy]) spy.mockRestore()
+  }
+})

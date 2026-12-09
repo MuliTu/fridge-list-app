@@ -16,3 +16,5 @@ export {
 } from './infrastructure/langchain/personalChefGraph'
 export { RecipeCommandService } from './application/recipeCommands.service'
 export { SuggestRecipesService } from './application/suggestRecipes.service'
+
+export { createAgentChefGenerator, createAgentNutritionEstimator } from './infrastructure/agents/chefModels.server'

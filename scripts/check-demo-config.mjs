@@ -12,6 +12,8 @@ const credentialOrIntegrationKey = /(?:API_KEY|TOKEN|SECRET|PASSWORD|PRIVATE_KEY
 /** File-only preflight. This does not assert that the app consumes these settings. */
 export const validateDemoConfig = (configuration, inheritedEnvironment = {}) => {
   const errors = []
+  const localOpenAI = inheritedEnvironment.FRIDGE_LOCAL_OPENAI === 'true' && inheritedEnvironment.NODE_ENV === 'development'
+  if (inheritedEnvironment.FRIDGE_LOCAL_OPENAI === 'true' && !localOpenAI) errors.push('Local OpenAI requires development mode')
   for (const [key, expected] of Object.entries(DEMO_CONFIG)) {
     if (configuration[key] !== expected) errors.push(`${key} must match the synthetic demo template`)
     if (inheritedEnvironment[key] !== undefined && inheritedEnvironment[key] !== expected) {
@@ -22,6 +24,7 @@ export const validateDemoConfig = (configuration, inheritedEnvironment = {}) => 
     if (!Object.hasOwn(DEMO_CONFIG, key)) errors.push(`${key} is not allowed in the demo configuration`)
   }
   for (const [key, value] of Object.entries(inheritedEnvironment)) {
+    if (localOpenAI && ['OPENAI_API_KEY', 'OPENAI_BACKGROUND_REVIEW_API_KEY'].includes(key)) continue
     if (value && !Object.hasOwn(DEMO_CONFIG, key) && credentialOrIntegrationKey.test(key)) {
       errors.push(`${key} must be unset for the demo preflight`)
     }

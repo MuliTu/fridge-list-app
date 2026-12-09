@@ -79,3 +79,11 @@ test('CLI accepts template and explains the verification limit', () => {
   assert.equal(result.status, 0)
   assert.match(result.stdout, /wiring is not yet verified/)
 })
+
+test('local OpenAI mode permits only OpenAI credentials with development and local Firebase', () => {
+  const local = { ...DEMO_CONFIG, NODE_ENV: 'development', FRIDGE_LOCAL_OPENAI: 'true', OPENAI_API_KEY: 'test' }
+  assert.deepEqual(validateDemoConfig(DEMO_CONFIG, local), [])
+  for (const patch of [{ NODE_ENV: 'production' }, { FRIDGE_LOCAL_OPENAI: undefined }, { GROQ_API_KEY: 'test' }, { FIREBASE_DATABASE_EMULATOR_HOST: 'remote:9000' }]) {
+    assert.ok(validateDemoConfig(DEMO_CONFIG, { ...local, ...patch }).length)
+  }
+})

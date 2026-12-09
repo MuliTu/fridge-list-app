@@ -18,7 +18,10 @@ export const demoRequestPolicy = (requestUrl, syntheticReviewListId) => {
   }
   if (!path.toLowerCase().startsWith('/api')) return true
   if (syntheticReviewListId && /^[a-zA-Z0-9_@-]+$/.test(syntheticReviewListId) &&
-    path === `/api/lists/${syntheticReviewListId}/background-ai-review`) return true
+    [
+      `/api/lists/${syntheticReviewListId}/background-ai-review`,
+      `/api/lists/${syntheticReviewListId}/duplicate-findings`
+    ].includes(path)) return true
   // Only commands backed by the isolated emulator fixtures are enabled.
   return path === '/api/recipes' || path === '/api/personal-chef/suggest-recipes' ||
     path === '/api/shopping-sharing' ||

@@ -2,43 +2,43 @@
 
 The web app offers background review to the active list’s owner and approved
 editors when the server flag is enabled. It scans the main list and named sublists
-in that household. The bell explains the Groq transfer
+in that household. The bell explains the OpenAI transfer
 before enabling reviews for the signed-in user in the current tab.
 
 ## Production configuration
 
 - Keep `BACKGROUND_AI_REVIEW_ENABLED` unset or `false` until rollout is approved.
-- Use the existing server-only `GROQ_API_KEY`, or set
-  `GROQ_BACKGROUND_REVIEW_API_KEY` to override it for this workload. A dedicated
+- Use the existing server-only `OPENAI_API_KEY`, or set
+  `OPENAI_BACKGROUND_REVIEW_API_KEY` to override it for this workload. A dedicated
   project is optional and helps isolate quota. Check organization-level
   request and token limits before setting the flag to `true`.
-- Verify the account’s data retention settings before enabling. Groq receives
+- Verify the account’s data retention settings before enabling. OpenAI receives
   grocery names, purchase state, sublist grouping as numbers, temporary row
   numbers, current and configured categories, and the requested language. Review the account controls for customer
-  data retention and tracing. [Groq data controls](https://console.groq.com/docs/your-data)
+  data retention and tracing. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
 - Require Firebase Admin credentials and the application’s production RTDB
   root URL. The shared quota state lives under
-  `_server/backgroundAiReview/groq`. Keep that branch inaccessible to browser
+  `_server/backgroundAiReview/openai`. Keep that branch inaccessible to browser
   clients. A lease permits one provider call at a time and spaces starts by at
   least 60 seconds from actual dispatch across background-review instances using
-  that database. Other features using the same Groq key are outside this lease. Provider HTTP 429
+  that database. Other features using the same OpenAI key are outside this lease. Provider HTTP 429
   responses extend the cooldown. The browser retries once when the server’s
-  wait fits within 75 seconds. [Groq rate limits](https://console.groq.com/docs/rate-limits)
+  wait fits within 75 seconds. [OpenAI rate limits](https://developers.openai.com/api/docs/guides/rate-limits)
 - The app offers review for up to 300 groceries across all sublists, up to
   100 configured categories, and grocery names of up to 200 characters. A scan
   can propose up to 12 duplicate groups, 10 removals per group, and 15 name
   corrections. Duplicate and name suggestions involving a named sublist
-  require a normalized whole-name match or an explicit equivalent name. Groq
+  require a normalized whole-name match or an explicit equivalent name. OpenAI
   can still suggest additional matches and corrections within the main list. Observe the capability, review, and confirmation request
-  statuses during rollout and use the Groq dashboard for organization-wide
+  statuses during rollout and use the OpenAI dashboard for organization-wide
   consumption.
 
 To roll back, set `BACKGROUND_AI_REVIEW_ENABLED=false` and restart or redeploy
-the app with the new environment. Remove the Groq secret if retiring the
+the app with the new environment. Remove the OpenAI secret if retiring the
 integration. The normal shopping list and persisted duplicate bell continue
 to work. Review results and unread state live in the open tab.
 
-## Synthetic Groq verification
+## Synthetic OpenAI verification
 
 Use a fresh synthetic demo database and reserve a fixture list for this test.
 Give the fixture a signed-in owner and grocery names that match
@@ -50,7 +50,7 @@ containing a dedicated test key. Export `BACKGROUND_AI_REVIEW_ENABLED=true`
 and `BACKGROUND_AI_REVIEW_SYNTHETIC_LIST_ID=<fixture-list-key>`, then start
 `npm run demo:dev` using the ordinary isolated demo configuration. This opens
 only that list’s review endpoint and accepts only the synthetic name pattern.
-The default demo session uses no Groq requests.
+The default demo session uses no OpenAI requests.
 
 Watch for review progress, then open the bell notification and confirm the
 suggestions dialog opens without another review POST. Leave the list

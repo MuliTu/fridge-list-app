@@ -1,3 +1,4 @@
+import { runChefWorkflow } from '../infrastructure/agents/chefWorkflow'
 import { isChefFoodProduct } from '../../../lib/chefProducts'
 import { ZodError } from 'zod'
 
@@ -16,8 +17,7 @@ import type {
 } from '../infrastructure/langchain/personalChefGraph'
 import {
   createDeterministicNutritionEstimator,
-  PersonalChefModelError,
-  personalChefGraph
+  PersonalChefModelError
 } from '../infrastructure/langchain/personalChefGraph'
 
 const normalizeProduct = (product: RecipeProductInput): RecipeProductInput => ({
@@ -106,7 +106,7 @@ export class SuggestRecipesService {
     })
 
     try {
-      const result = await personalChefGraph(this.generator, this.nutritionEstimator, { signal })({
+      const result = await runChefWorkflow(this.generator, this.nutritionEstimator, { signal })({
         ...parsed,
         products: modelProducts,
         runId
