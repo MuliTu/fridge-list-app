@@ -7,7 +7,7 @@ import { aiListReviewResultSchema, type AiListReviewResult } from '../domain/aiS
 
 import OpenAI from 'openai'
 import { runReadOnlyAgent } from '../../shared/server'
-const model = 'openai/gpt-oss-20b'
+const model = 'gpt-5.4-mini'
 
 const object = (properties: Record<string, unknown>) => ({
   type: 'object',
@@ -29,7 +29,7 @@ const outputSchema = object({
   }) }
 })
 
-export class GroqRateLimitError extends Error {
+export class OpenAIReviewRateLimitError extends Error {
   constructor(readonly retryAfterSeconds: number) {
     super('Model provider rate limit')
   }
@@ -58,7 +58,7 @@ const keeperReason = (keeper: RankedItem, runnerUp: RankedItem, language: 'en' |
   return language === 'he' ? 'במקרה של שוויון, הפריט נשמר לפי סדר המזהים' : 'Broke the tie by grocery ID order'
 }
 
-export const reviewWithGroq = async (
+export const reviewWithOpenAI = async (
   apiKey: string,
   items: readonly BackgroundReviewItem[],
   language: 'en' | 'he',
@@ -80,7 +80,7 @@ export const reviewWithGroq = async (
   let output: unknown
   try {
     output = await runReadOnlyAgent({
-      apiKey, model, baseURL: 'https://api.groq.com/openai/v1', fetch: send,
+      apiKey, model, fetch: send,
       name: 'Household product review', signal,
       maxTokens: categories ? 16_000 : 3_200,
       outputType: {
@@ -108,7 +108,7 @@ export const reviewWithGroq = async (
     })
   } catch (error) {
     if (error instanceof OpenAI.APIError && error.status === 429) {
-      throw new GroqRateLimitError(retryAfterSeconds(error.headers?.get('retry-after') ?? null))
+      throw new OpenAIReviewRateLimitError(retryAfterSeconds(error.headers?.get('retry-after') ?? null))
     }
     throw error
   }

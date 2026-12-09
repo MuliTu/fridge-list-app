@@ -35,3 +35,19 @@ it('propagates cancellation into the SDK transport', async () => {
   await expect(runReadOnlyAgent({ ...options, fetch: send, signal: controller.signal })).rejects.toThrow()
   expect(transportSignal?.aborted).toBe(true)
 })
+
+it('always sends the selected model and key to OpenAI, even with a legacy base URL in the environment', async () => {
+  const previous = process.env.OPENAI_BASE_URL
+  process.env.OPENAI_BASE_URL = 'https://legacy-provider.example/v1'
+  const send = jest.fn(async () => response('done'))
+  try {
+    await runReadOnlyAgent({ ...options, model: 'gpt-5.4-mini', fetch: send })
+    const [url, init] = send.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.openai.com/v1/chat/completions')
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer test')
+    expect(JSON.parse(String(init.body)).model).toBe('gpt-5.4-mini')
+  } finally {
+    if (previous === undefined) delete process.env.OPENAI_BASE_URL
+    else process.env.OPENAI_BASE_URL = previous
+  }
+})

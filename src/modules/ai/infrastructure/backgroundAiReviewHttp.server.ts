@@ -20,7 +20,7 @@ import {
   groceryReviewName,
   type BackgroundReviewItem
 } from '../domain/backgroundAiReview'
-import { GroqRateLimitError, reviewWithGroq } from './groqBackgroundReview.server'
+import { OpenAIReviewRateLimitError, reviewWithOpenAI } from './openaiBackgroundReview.server'
 
 const responseHeaders = { 'Cache-Control': 'no-store' }
 const pause = 60_000
@@ -251,7 +251,7 @@ type HandlerOptions = {
   environment: NodeJS.ProcessEnv
   getAuthenticatedUserHandler: () => AuthenticatedUserHandler
   database?: () => Database
-  analyze?: typeof reviewWithGroq
+  analyze?: typeof reviewWithOpenAI
   mutateList?: MutateList
 }
 
@@ -259,7 +259,7 @@ export const createBackgroundAiReviewHandler = ({
   environment,
   getAuthenticatedUserHandler,
   database = () => reviewDatabase(environment),
-  analyze = reviewWithGroq,
+  analyze = reviewWithOpenAI,
   mutateList
 }: HandlerOptions) => async ({ request, listId }: { request: Request; listId: string }): Promise<Response> => {
   if (environment.BACKGROUND_AI_REVIEW_ENABLED !== 'true' ||
@@ -273,7 +273,7 @@ export const createBackgroundAiReviewHandler = ({
   try {
     const apiKey = isDemo
       ? await withDeadline(() => readFile(environment.BACKGROUND_AI_REVIEW_SYNTHETIC_CREDENTIAL_FILE ?? '', 'utf8').then((key) => key.trim()), firebaseTimeout, request.signal)
-      : environment.GROQ_BACKGROUND_REVIEW_API_KEY?.trim() || environment.GROQ_API_KEY?.trim()
+      : environment.OPENAI_BACKGROUND_REVIEW_API_KEY?.trim() || environment.OPENAI_API_KEY?.trim()
     if (!apiKey) return status('unavailable', 503)
     return await withDeadline((attemptSignal) => getAuthenticatedUserHandler().handle(
       request,
@@ -304,12 +304,12 @@ export const createBackgroundAiReviewHandler = ({
         if (digest(initial.items) !== version) return status('stale', 409)
         if (initial.items.length === 0) return status('ineligible', 422)
         // The demo permits only rows marked by the isolated fixture. A copied
-        // grocery record or a browser-supplied arbitrary body cannot reach Groq.
+        // grocery record or a browser-supplied arbitrary body cannot reach OpenAI.
         if (isDemo && initial.items.some(({ item }) => !/^Synthetic grocery [0-9]{1,4}$/.test(item))) {
           return status('ineligible', 422)
         }
 
-        const lease = db.ref(isDemo ? '_server/backgroundAiReview/syntheticGroq' : '_server/backgroundAiReview/groq')
+        const lease = db.ref(isDemo ? '_server/backgroundAiReview/syntheticOpenAI' : '_server/backgroundAiReview/openai')
         const token = randomUUID()
         const now = Date.now()
         const claim = await firebase((signal) => lease.transaction((current: QuotaState | null) => {
@@ -342,7 +342,7 @@ export const createBackgroundAiReviewHandler = ({
           }
           return Response.json({ version, result }, { headers: responseHeaders })
         } catch (error) {
-          if (error instanceof GroqRateLimitError) {
+          if (error instanceof OpenAIReviewRateLimitError) {
             retryAt = Date.now() + error.retryAfterSeconds * 1000
             return status('rate_limited', 429, Math.max(1, Math.ceil((Math.max(retryAt,
               (dispatchedAt ?? Date.now()) + pause) - Date.now()) / 1000)))

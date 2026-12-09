@@ -125,7 +125,7 @@
     "background": {
       "mainList": "Main list",
       "enable": "Enable list reviews",
-      "notice": "While this tab is open, Groq receives grocery names, purchase status, and category information from all sublists in this shopping list. Sublists are identified by number.",
+      "notice": "While this tab is open, OpenAI receives grocery names, purchase status, and category information from all sublists in this shopping list. Sublists are identified by number.",
       "progress": "Reviewing all sublists in this shopping list…",
       "enabled": "Review is on for all sublists.",
       "blocked": "Review unavailable. Lists can have up to 300 grocery rows and 100 categories, and grocery names can have up to 200 characters.",

@@ -28,4 +28,4 @@ export {
   createFirebaseDuplicateScanRepository
 } from './infrastructure/firebaseDuplicateScanRepository.server'
 
-export { createGroqGuardianModel } from './infrastructure/groqGuardianModel.server'
+export { createOpenAIGuardianModel } from './infrastructure/openaiGuardianModel.server'

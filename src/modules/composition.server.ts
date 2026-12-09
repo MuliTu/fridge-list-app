@@ -21,7 +21,7 @@ import {
   createFirebaseAdminSemanticGroceryRepository,
   createFirebaseSdkGroceryRepository,
   StructuredModelSemanticGroceryMatchProvider,
-  createGroqGuardianModel,
+  createOpenAIGuardianModel,
   UnavailableSemanticGroceryMatchProvider
 } from './groceries/server'
 import { AuthenticateUserService } from './identity'
@@ -76,10 +76,6 @@ export type ServerEnvironment = Readonly<{
   GOOGLE_API_KEY?: string
   GEMINI_API_KEY?: string
   OPENAI_API_KEY?: string
-  GROQ_API_KEY?: string
-  XAI_API_KEY?: string
-  PERSONAL_CHEF_PROVIDER?: string
-  PERSONAL_CHEF_BASE_URL?: string
   PERSONAL_CHEF_MODEL?: string
 }>
 
@@ -292,9 +288,9 @@ export class ServerComposition {
     if (!this.semanticGroceryMatchService) {
       const app = this.getRecipeFirebaseApp()
       const databaseUrl = firebaseDatabaseUrl(this.options.environment)
-      const apiKey = this.options.environment.GROQ_API_KEY?.trim()
+      const apiKey = this.options.environment.OPENAI_API_KEY?.trim()
       const provider = apiKey
-        ? new StructuredModelSemanticGroceryMatchProvider(createGroqGuardianModel(apiKey))
+        ? new StructuredModelSemanticGroceryMatchProvider(createOpenAIGuardianModel(apiKey))
         : new UnavailableSemanticGroceryMatchProvider()
       this.semanticGroceryMatchService = new SemanticGroceryMatchService(
         createFirebaseAdminSemanticGroceryRepository(app, databaseUrl),
@@ -460,30 +456,9 @@ export class ServerComposition {
       const app = this.getRecipeFirebaseApp()
       const databaseUrl = firebaseDatabaseUrl(this.options.environment)
       const recipeRepository = createFirebaseAdminRecipeRepository(app, databaseUrl)
-      const provider = this.options.environment.PERSONAL_CHEF_PROVIDER || 'openai'
-      const groqApiKey = this.options.environment.GROQ_API_KEY?.trim()
-      const xaiApiKey = this.options.environment.XAI_API_KEY?.trim()
-      const openAiApiKey = this.options.environment.OPENAI_API_KEY?.trim()
-      const apiKey =
-        provider === 'groq'
-          ? groqApiKey
-          : provider === 'xai'
-            ? xaiApiKey
-            : openAiApiKey
-      const model =
-        this.options.environment.PERSONAL_CHEF_MODEL ||
-        (provider === 'groq'
-          ? 'qwen/qwen3.8-27b'
-          : provider === 'xai'
-            ? 'grok-4.7'
-            : 'gpt-5.4-mini')
-      const configuration =
-        provider === 'groq'
-          ? { baseURL: this.options.environment.PERSONAL_CHEF_BASE_URL || 'https://api.groq.com/openai/v1' }
-          : provider === 'xai'
-            ? { baseURL: this.options.environment.PERSONAL_CHEF_BASE_URL || 'https://api.x.ai/v1' }
-            : undefined
-      const agentProvider = apiKey ? { apiKey, model, baseURL: configuration?.baseURL } : null
+      const apiKey = this.options.environment.OPENAI_API_KEY?.trim()
+      const model = this.options.environment.PERSONAL_CHEF_MODEL?.trim() || 'gpt-5.4-mini'
+      const agentProvider = apiKey ? { apiKey, model } : null
       const generator = agentProvider
         ? createAgentChefGenerator(agentProvider)
         : this.options.environment.FRIDGE_DEMO_MODE === 'true'

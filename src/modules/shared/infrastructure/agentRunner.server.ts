@@ -6,7 +6,6 @@ import OpenAI from 'openai'
 export type AgentProviderOptions = {
   apiKey: string
   model: string
-  baseURL?: string
   fetch?: typeof fetch
 }
 
@@ -22,7 +21,7 @@ export const runReadOnlyAgent = async (options: AgentProviderOptions & {
   options.signal?.throwIfAborted()
   const client = new OpenAI({
     apiKey: options.apiKey,
-    baseURL: options.baseURL,
+    baseURL: 'https://api.openai.com/v1',
     maxRetries: 0,
     timeout: 30_000,
     fetch: async (url, init) => {
