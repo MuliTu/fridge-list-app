@@ -29,32 +29,19 @@ export const backgroundReviewItems = (entries: readonly (Omit<BackgroundReviewIt
     }))
     .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0)
 
-// Whole-name equivalence keeps qualifiers such as שרי, קפוא, and רוטב intact.
-const productNames: Record<string, readonly string[]> = {
-  'טבעות זיתים': ['זיתים טבעות'],
-  'עוגות': ['עוגה'],
-  'עגבניות': ['עגבנייה', 'עגבניה'],
-  'אפרסקים': ['אפרסק'],
-  'מלפפונים': ['מלפפון'],
-  'מלפפונים חמוצים': ['מלפפון חמוץ'],
-  'בננות': ['בננה'],
-  'תפוחים': ['תפוח'],
-  'תפוזים': ['תפוז'],
-  'גזרים': ['גזר'],
-  'בצלים': ['בצל'],
-  'ביצים': ['ביצה'],
-  'לחמניות': ['לחמנייה', 'לחמניה'],
-  'פיתות': ['פיתה'],
-  'מגבונים': ['מגבון'],
-  'חיתולים': ['חיתול']
-}
-
-const productAliases = new Map(Object.entries(productNames)
-  .flatMap(([canonical, aliases]) => aliases.map((alias) => [alias, canonical] as const)))
+// Only regular Hebrew inflections with a stem of at least three letters.
+const finalLetters: Record<string, string> = { כ: 'ך', מ: 'ם', נ: 'ן', פ: 'ף', צ: 'ץ' }
+const reviewWord = (word: string) => word
+  .replace(/^([א-ת]{3,})ים$/, (_, stem: string) => stem.replace(/[כמנפצ]$/, letter => finalLetters[letter]))
+  .replace(/^([א-ת]{3,})ות$/, '$1ה')
+  .replace(/ייה$/, 'יה')
 
 export const groceryReviewName = (name: string) => {
   const normalized = normalizeName(name).normalize('NFC').replace(/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g, '')
-  return productAliases.get(normalized) ?? normalized
+  const words = normalized.split(/\s+/).map(reviewWord)
+  // Keep numbers and units in their original positions.
+  if (words.length === 2 && words.every(word => /^\p{L}+$/u.test(word))) words.sort()
+  return words.join(' ')
 }
 
 export const BACKGROUND_REVIEW_CATEGORY_LIMIT = 100

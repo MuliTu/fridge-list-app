@@ -469,7 +469,14 @@ function LayoutContent({ children }: { children: ReactNode }) {
       {showMembers && <UsersManagementModal onClose={() => setShowMembers(false)} />}
       {showChangelog && <ChangelogModal onClose={() => setShowChangelog(false)} />}
       {showWhatsNew && <WhatsNewModal onClose={() => setShowWhatsNew(false)} />}
-      {showAiAssistant && <AiAssistantModal onClose={() => setShowAiAssistant(false)} />}
+      {showAiAssistant && (
+        <AiAssistantModal
+          key={backgroundReview.scope}
+          reviewItems={canEdit && hasCurrentSnapshot ? entries : undefined}
+          isReviewCurrent={backgroundReview.isCurrent}
+          onClose={() => setShowAiAssistant(false)}
+        />
+      )}
       {openedReview && openedReview.scope === backgroundReview.scope && (
         <AiAssistantModal
           initialReview={openedReview}

@@ -40,6 +40,20 @@ it('minimizes the outbound payload and grounds results across sublists', async (
   expect(result.renames).toEqual([])
 })
 
+it('matches unseen reordered names locally and preserves an ambiguous suggestion for review', async () => {
+  const groceries = ['Rolled oats', 'oats  rolled', 'טחינה', 'טחינה גולמית', 'Rolled oats gluten free']
+    .map((item, index) => ({ key: `row-${index}`, item, bought: false, list_name: null }))
+  const send = async () => providerResponse({ mode: 'list_review', renames: [], duplicates: [
+    { keepKey: '1', removeKeys: ['5'], reason: 'Same name', kind: 'duplicate' },
+    { keepKey: '3', removeKeys: ['4'], reason: 'ייתכן שהכוונה לאותו חומר גלם', kind: 'possible_duplicate' }
+  ] })
+  const result = await reviewWithOpenAI('test-key', groceries, 'he', new AbortController().signal, send)
+  expect(result.duplicates).toEqual([
+    { keepKey: 'row-0', removeKeys: ['row-1'], reason: expect.any(String) },
+    { keepKey: 'row-2', removeKeys: ['row-3'], reason: expect.stringContaining('ייתכן') }
+  ])
+})
+
 it('preserves provider backoff for the shared limiter without hidden retries', async () => {
   const send = jest.fn(async () => new Response(null, { status: 429, headers: { 'Retry-After': '64.1' } }))
   await expect(reviewWithOpenAI('test-key', items, 'en', new AbortController().signal, send as unknown as typeof fetch))

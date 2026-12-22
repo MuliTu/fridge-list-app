@@ -8,9 +8,13 @@ const getAiRetrievalContext = jest.fn()
 const createSuggestedList = jest.fn()
 const applyAiListReview = jest.fn()
 const confirm = jest.fn()
+const requestBackgroundAiReview = jest.fn()
 const applyBackgroundAiReview = jest.fn()
 
-jest.mock('../client/api/backgroundAiReview', () => ({ applyBackgroundAiReview: (...args: unknown[]) => applyBackgroundAiReview(...args) }))
+jest.mock('../client/api/backgroundAiReview', () => ({
+  requestBackgroundAiReview: (...args: unknown[]) => requestBackgroundAiReview(...args),
+  applyBackgroundAiReview: (...args: unknown[]) => applyBackgroundAiReview(...args)
+}))
 jest.mock('../lib/firebase', () => ({ sanitizeEmailKey: (email: string) => email.replaceAll('.', '_') }))
 
 jest.mock('../client/api/aiAssistant', () => {
@@ -80,6 +84,48 @@ describe('AiAssistantModal', () => {
       { uid: 'uid', email: 'user@example.com' }
     ))
   })
+  it('scans the current list on demand and submits only explicitly confirmed duplicates', async () => {
+    const items = [
+      { key: 'first-id', item: 'Rolled oats', bought: true, list_name: null },
+      { key: 'second-id', item: 'Oats rolled', bought: false, list_name: null }
+    ]
+    requestBackgroundAiReview.mockResolvedValueOnce({ kind: 'completed', result: {
+      mode: 'list_review', duplicates: [{ keepKey: 'first-id', removeKeys: ['second-id'], reason: 'Same product' }], renames: []
+    } })
+    applyBackgroundAiReview.mockResolvedValueOnce({
+      removed: 1, renamed: 0, skipped: 0, removedKeys: ['second-id'], renamedKeys: [], skippedKeys: []
+    })
+    render(<AiAssistantModal onClose={jest.fn()} reviewItems={items} isReviewCurrent={() => true} />)
+    expect(requestBackgroundAiReview).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /review.title/ }))
+    expect(await screen.findByText(/Rolled oats/)).toBeVisible()
+    expect(screen.getByText(/Oats rolled/)).toBeVisible()
+    expect(screen.queryByText(/first-id|second-id/)).toBeNull()
+    expect(getAiRetrievalContext).not.toHaveBeenCalled()
+    expect(analyzeWithAi).not.toHaveBeenCalled()
+    expect(requestBackgroundAiReview).toHaveBeenCalledWith(
+      'owner@example_test', JSON.stringify(items), 'en', 'uid', expect.any(AbortSignal))
+    const apply = screen.getByRole('button', { name: /ai:applySelected/ })
+    expect(apply).toBeDisabled()
+    fireEvent.click(screen.getByRole('checkbox'))
+    expect(applyBackgroundAiReview).not.toHaveBeenCalled()
+    fireEvent.click(apply)
+    await screen.findByText(/ai:reviewSuccess:/)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(applyBackgroundAiReview).toHaveBeenCalledWith('owner@example_test', JSON.stringify(items),
+      ['second-id'], [], expect.objectContaining({ actorUid: 'uid' }))
+  })
+
+  it('blocks an outdated manual scan without offering the old selection for removal', async () => {
+    requestBackgroundAiReview.mockResolvedValueOnce({ kind: 'stale' })
+    const items = [{ key: 'one', item: 'Oats', bought: false, list_name: null }]
+    render(<AiAssistantModal onClose={jest.fn()} reviewItems={items} isReviewCurrent={() => false} />)
+    fireEvent.click(screen.getByRole('button', { name: /review.title/ }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('ai:review.stale')
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    expect(applyBackgroundAiReview).not.toHaveBeenCalled()
+  })
+
   it('shows a cached review without a model call and only applies selected items after confirmation', async () => {
     const initialReview = {
       scope: JSON.stringify(['uid', 'owner@example_test']), snapshot: 'snapshot',

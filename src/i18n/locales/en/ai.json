@@ -9,8 +9,11 @@
     "proposedList": "Suggested list: {{listName}}"
   },
   "review": {
-    "title": "Go over list",
-    "description": "Find likely duplicates and simplify product names.",
+    "title": "Find duplicates",
+    "description": "Scan this list once. Product names, purchase status and categories will be sent to OpenAI.",
+    "unavailable": "This list cannot be scanned right now. Nothing changed.",
+    "stale": "The list changed. Scan again before applying suggestions.",
+    "wait": "You can scan again in {{seconds}} seconds.",
     "itemWithList": "{{name}} ({{list}})",
     "suggestionLimits": "Each scan can suggest up to 12 duplicate groups, 10 removals per group, and 15 name corrections. Duplicate and name suggestions involving a named sublist require a recognized match between whole product names.",
     "reviewBeforeApply": "AI suggestions can be wrong. Review every selected change before applying it.",
