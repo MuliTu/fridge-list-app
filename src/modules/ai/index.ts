@@ -15,5 +15,7 @@ export type {
   AiEnrichedItem
 } from './domain/aiSchemas'
 
-export { BACKGROUND_REVIEW_ITEM_LIMIT, backgroundReviewItems } from './domain/backgroundAiReview'
-export type { BackgroundReviewItem } from './domain/backgroundAiReview'
+export {
+  BACKGROUND_REVIEW_ITEM_LIMIT, backgroundReviewItems, groceryReviewName, incomingReviewResultSchema
+} from './domain/backgroundAiReview'
+export type { BackgroundReviewItem, IncomingReviewResult } from './domain/backgroundAiReview'

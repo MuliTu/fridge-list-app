@@ -1,6 +1,6 @@
 import { withDeadline } from '../../lib/withDeadline'
 import { getActorIdToken } from '../../lib/firebase'
-import { aiListReviewResultSchema, type AiListReviewResult } from '../../modules/ai'
+import { aiListReviewResultSchema, incomingReviewResultSchema, type AiListReviewResult } from '../../modules/ai'
 
 type ReviewResponse =
   | { kind: 'completed'; result: AiListReviewResult }
@@ -34,6 +34,19 @@ const snapshotVersion = async (snapshot: string) => {
   const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(snapshot))
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
 }
+
+export const requestIncomingReview = async (
+  listId: string, snapshot: string, incoming: { name: string; listName: string | null },
+  language: 'en' | 'he', actorUid: string, signal: AbortSignal
+) => withDeadline(async (bounded) => {
+  const version = await snapshotVersion(snapshot)
+  const response = await request(listId, actorUid, bounded, 'POST', { version, language, incoming })
+  if (response.status === 429) return { kind: 'rate_limited' as const, seconds: Number(response.headers.get('Retry-After')) || 60 }
+  if (!response.ok) throw new Error('Could not review this item')
+  const body = await response.json()
+  if (body?.version !== version) throw new Error('List changed during review')
+  return { kind: 'completed' as const, result: incomingReviewResultSchema.parse(body.result) }
+}, 45_000, signal)
 
 export const applyBackgroundAiReview = async (
   listId: string,

@@ -20,7 +20,7 @@ import {
   groceryReviewName,
   type BackgroundReviewItem
 } from '../domain/backgroundAiReview'
-import { OpenAIReviewRateLimitError, reviewWithOpenAI } from './openaiBackgroundReview.server'
+import { OpenAIReviewRateLimitError, reviewIncomingWithOpenAI, reviewWithOpenAI } from './openaiBackgroundReview.server'
 
 const responseHeaders = { 'Cache-Control': 'no-store' }
 const pause = 60_000
@@ -299,14 +299,17 @@ export const createBackgroundAiReviewHandler = ({
 
         const parsed = backgroundReviewRequestSchema.safeParse(input)
         if (!parsed.success) return status('invalid', 400)
-        const { version, language } = parsed.data
+        const { version, language, incoming } = parsed.data
+        const scopedItems = (items: BackgroundReviewItem[]) => incoming
+          ? items.filter((item) => item.list_name === incoming.listName) : items
         const initial = await firebase(() => readGroceries(db, listId))
-        if (initial.exceeded || initial.items.some(({ item }) => item.length > 200)) return status('ineligible', 422)
-        if (digest(initial.items) !== version) return status('stale', 409)
-        if (initial.items.length === 0) return status('ineligible', 422)
+        const candidates = scopedItems(initial.items)
+        if (initial.exceeded || candidates.some(({ item }) => item.length > 200)) return status('ineligible', 422)
+        if (digest(candidates) !== version) return status('stale', 409)
+        if (candidates.length === 0) return status('ineligible', 422)
         // The demo permits only rows marked by the isolated fixture. A copied
         // grocery record or a browser-supplied arbitrary body cannot reach OpenAI.
-        if (isDemo && !localOpenAI && initial.items.some(({ item }) => !/^Synthetic grocery [0-9]{1,4}$/.test(item))) {
+        if (isDemo && !localOpenAI && (incoming || initial.items.some(({ item }) => !/^Synthetic grocery [0-9]{1,4}$/.test(item)))) {
           return status('ineligible', 422)
         }
 
@@ -326,18 +329,22 @@ export const createBackgroundAiReviewHandler = ({
           // Recheck the source and membership immediately before any egress.
           const [source, categories] = await firebase(() => Promise.all([readGroceries(db, listId), readCategories(db, listId)]))
           if (!categories) return status('ineligible', 422)
-          if (source.exceeded || digest(source.items) !== version) return status('stale', 409)
+          const items = scopedItems(source.items)
+          if (source.exceeded || digest(items) !== version) return status('stale', 409)
           await firebase(() => authorization.assertAccessible(principal, listId, 'write'))
           if (Date.now() + providerTimeout >= now + leaseDuration) return status('unavailable', 503)
           attemptSignal.throwIfAborted()
           dispatchedAt = Date.now()
-          const result = await withDeadline((signal) => analyze(apiKey, source.items, language, signal, undefined, source.addedAtByKey, [...categories]), providerTimeout, attemptSignal)
+          const result = await withDeadline(async (signal) => incoming
+            ? reviewIncomingWithOpenAI(apiKey, items, language, signal, incoming.name, [...categories])
+            : analyze(apiKey, items, language, signal, undefined, source.addedAtByKey, [...categories]),
+          providerTimeout, attemptSignal)
           await firebase(() => authorization.assertAccessible(principal, listId, 'write'))
           const [latest, latestCategories] = await firebase(() => Promise.all([
             readGroceries(db, listId),
             readCategories(db, listId)
           ]))
-          if (latest.exceeded || digest(latest.items) !== version || !latestCategories ||
+          if (latest.exceeded || digest(scopedItems(latest.items)) !== version || !latestCategories ||
               categories.size !== latestCategories.size || [...categories].some((name) => !latestCategories.has(name))) {
             return status('stale', 409)
           }

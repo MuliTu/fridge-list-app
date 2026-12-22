@@ -4,10 +4,24 @@ import { normalizeName } from '../../../lib/normalizeName'
 
 export const BACKGROUND_REVIEW_ITEM_LIMIT = 300
 
+const draftName = z.string().trim().min(1).max(100)
+
 export const backgroundReviewRequestSchema = z.object({
   version: z.string().regex(/^[a-f0-9]{64}$/),
-  language: z.enum(['en', 'he'])
+  language: z.enum(['en', 'he']),
+  incoming: z.object({ name: draftName, listName: z.string().min(1).max(200).nullable() }).strict().optional()
 }).strict()
+
+export const incomingReviewResultSchema = z.object({
+  matches: z.array(z.object({
+    key: z.string().min(1).max(200),
+    kind: z.enum(['duplicate', 'possible_duplicate'])
+  }).strict()).max(12),
+  correctedName: draftName.nullable(),
+  category: draftName.nullable()
+}).strict()
+
+export type IncomingReviewResult = z.infer<typeof incomingReviewResultSchema>
 
 export type BackgroundReviewItem = {
   key: string

@@ -88,7 +88,7 @@
   },
   "groceryItem": {
     "title": "הוספת פריט ל\"{{listName}}\"",
-    "namePlaceholder": "שם הפריט (למשל: חלב, או חלב ולחם)",
+    "namePlaceholder": "שם המוצר",
     "nameRequired": "חובה להזין שם פריט",
     "categorizing": "מסווג...",
     "addFailed": "הוספה נכשלה",

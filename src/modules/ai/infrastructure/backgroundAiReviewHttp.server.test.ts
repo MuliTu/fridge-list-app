@@ -793,3 +793,47 @@ it('refuses local live review outside development', async () => {
   expect((await test.request()).status).toBe(404)
   expect(test.analyze).not.toHaveBeenCalled()
 })
+
+describe('single grocery review', () => {
+  const incoming = { name: 'Whole milk', listName: 'Private' }
+  const candidate = { key: 'private-key', item: 'Milk', list_name: 'Private', bought: true }
+  const scopedVersion = createHash('sha256').update(JSON.stringify(backgroundReviewItems([candidate]))).digest('hex')
+  const body = { version: scopedVersion, language: 'en', incoming }
+  const reply = (key: string) => Response.json({
+    choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({
+      matches: [{ key, kind: 'possible_duplicate' }], correctedName: null, category: null
+    }) } }]
+  })
+  afterEach(() => { jest.restoreAllMocks() })
+
+  it('compares the draft only with its sublist, maps aliases back to real keys and never writes groceries', async () => {
+    const test = setup('editor')
+    Object.assign(test.household.groceries, { [candidate.key]: candidate })
+    const send = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply('1'))
+    const response = await test.request('POST', body)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ version: scopedVersion, result: {
+      matches: [{ key: candidate.key, kind: 'possible_duplicate' }], correctedName: null, category: null
+    } })
+    expect(send).toHaveBeenCalledTimes(1)
+    const payload = JSON.parse(String(send.mock.calls[0][1]?.body))
+    expect(payload.response_format.json_schema.strict).toBe(true)
+    expect(JSON.parse(payload.messages[1].content)).toEqual({
+      language: 'en', incoming: incoming.name, categories: [], items: [{ id: '1', name: candidate.item }]
+    })
+    expect(test.analyze).not.toHaveBeenCalled()
+    expect(test.listTransaction).not.toHaveBeenCalled()
+  })
+
+  it('rejects stale scopes, arbitrary candidates and unknown model aliases', async () => {
+    const test = setup()
+    Object.assign(test.household.groceries, { [candidate.key]: candidate })
+    const send = jest.spyOn(globalThis, 'fetch').mockResolvedValue(reply('404'))
+    expect((await test.request('POST', { ...body, version })).status).toBe(409)
+    expect((await test.request('POST', { ...body, incoming: { ...incoming, items: entries } })).status).toBe(400)
+    expect((await setup('viewer').request('POST', body)).status).toBe(403)
+    expect(send).not.toHaveBeenCalled()
+    expect((await test.request('POST', body)).status).toBe(502)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+})

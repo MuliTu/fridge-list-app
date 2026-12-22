@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { requestIncomingReview } from '../client/api/backgroundAiReview'
 import { enrichItemsWithAi } from '../client/api/aiItemEnrichment'
 import { OTHER_CATEGORY_NAME } from '../lib/categories'
 import type { Category, GroceryItem } from '../types'
@@ -12,6 +13,8 @@ jest.mock('react-i18next', () => ({
     i18n: { language: 'en' }
   })
 }))
+
+jest.mock('../client/api/backgroundAiReview', () => ({ requestIncomingReview: jest.fn() }))
 
 jest.mock('../client/api/aiItemEnrichment', () => ({
   enrichItemsWithAi: jest.fn()
@@ -79,15 +82,14 @@ const renderControl = (overrides: Partial<Parameters<typeof UnifiedGrocerySearch
     }),
     ...overrides
   }
+  if (props.review) props.entries = props.review.entries
   return { ...render(<UnifiedGrocerySearchAdd {...props} />), props }
 }
 
 describe('UnifiedGrocerySearchAdd', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    ;(enrichItemsWithAi as jest.Mock).mockResolvedValue({
-      items: [{ id: 'unified-add-0', correctedName: 'Bread', category: 'Other' }]
-    })
+    jest.mocked(requestIncomingReview).mockReset()
   })
 
   it('publishes an exact active item for in-place filtering and does not render a result dropdown', async () => {
@@ -126,9 +128,6 @@ describe('UnifiedGrocerySearchAdd', () => {
   })
 
   it('adds immediately when the selected list has more than 100 candidates', async () => {
-    ;(enrichItemsWithAi as jest.Mock).mockResolvedValue({
-      items: [{ id: 'unified-add-0', correctedName: 'New product', category: 'Other' }]
-    })
     const onMatch = jest.fn()
     const onAdd = jest.fn().mockResolvedValue(undefined)
     const entries = Array.from({ length: 101 }, (_, index) => ({
@@ -138,12 +137,11 @@ describe('UnifiedGrocerySearchAdd', () => {
     renderControl({ entries, onMatch, addContext: { categories, onAdd } })
 
     await user.type(screen.getByLabelText('shoppingList:unifiedAdd.label'), 'new product{Enter}')
-    await waitFor(() => expect(onAdd).toHaveBeenCalledWith('New product', 'Other'))
+    await waitFor(() => expect(onAdd).toHaveBeenCalledWith('new product', OTHER_CATEGORY_NAME))
     expect(onMatch).not.toHaveBeenCalled()
   })
 
-  it('adds the original item to Other when AI enrichment is unavailable', async () => {
-    ;(enrichItemsWithAi as jest.Mock).mockRejectedValueOnce(new Error('AI item assistant is temporarily unavailable'))
+  it('adds the original item to Other without enrichment by default', async () => {
     const onAdd = jest.fn().mockResolvedValue(undefined)
     const onAddCategory = jest.fn()
     const user = userEvent.setup()
@@ -153,6 +151,7 @@ describe('UnifiedGrocerySearchAdd', () => {
     await user.type(input, 'לבבות דקל{enter}')
 
     await waitFor(() => expect(onAdd).toHaveBeenCalledWith('לבבות דקל', 'אחר'))
+    expect(enrichItemsWithAi).not.toHaveBeenCalled()
     expect(onAddCategory).not.toHaveBeenCalled()
   })
 
@@ -212,7 +211,7 @@ describe('UnifiedGrocerySearchAdd', () => {
       renderControl({ onMatch, addContext: { categories, onAdd } })
 
       await user.type(screen.getByLabelText('shoppingList:unifiedAdd.label'), 'bread{Enter}')
-      await waitFor(() => expect(onAdd).toHaveBeenCalledWith('Bread', 'Other'))
+      await waitFor(() => expect(onAdd).toHaveBeenCalledWith('bread', OTHER_CATEGORY_NAME))
       expect(onMatch).not.toHaveBeenCalled()
     }
   )
@@ -326,5 +325,100 @@ describe('UnifiedGrocerySearchAdd', () => {
       query: '',
       matchIds: []
     }))
+  })
+})
+
+describe('review on single-item submission', () => {
+  const review = { actorUid: 'uid', listId: 'list-1', listName: null, entries: [milk], reactivate: jest.fn() }
+  const input = () => screen.getByLabelText('shoppingList:unifiedAdd.label')
+  const checkbox = () => screen.getByRole('checkbox', { name: 'shoppingList:unifiedAdd.useAI' })
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.mocked(requestIncomingReview).mockReset()
+  })
+
+  it('prefers an active row when the same product also has a purchased copy', async () => {
+    const user = userEvent.setup()
+    const entries = [purchasedMilk, milk].map(entry => ({ ...entry, item: 'מלפפונים חמוצים' }))
+    const { props } = renderControl({ review: { ...review, entries } })
+    await user.type(input(), 'מלפפון חמוץ{Enter}')
+    expect(await screen.findByText('מלפפונים חמוצים')).toBeVisible()
+    expect(screen.queryByText('shoppingList:unifiedAdd.restore')).not.toBeInTheDocument()
+    await user.click(screen.getByText('shoppingList:unifiedAdd.useExisting'))
+    expect(props.addContext.onAdd).not.toHaveBeenCalled()
+    expect(requestIncomingReview).not.toHaveBeenCalled()
+  })
+
+  it('restores a purchased local match only after confirmation, even with AI checked', async () => {
+    const user = userEvent.setup()
+    const existing = { ...purchasedMilk, item: 'טבעות זיתים' }
+    const { props } = renderControl({ review: { ...review, entries: [existing] } })
+    await user.click(checkbox())
+    await user.type(input(), 'זיתים טבעות{Enter}')
+    expect(await screen.findByText(existing.item)).toBeVisible()
+    await user.click(screen.getByText('common:actions.cancel'))
+    expect(input()).toHaveValue('זיתים טבעות')
+    expect(review.reactivate).not.toHaveBeenCalled()
+    await user.type(input(), '{Enter}')
+    await user.click(await screen.findByText('shoppingList:unifiedAdd.restore'))
+    expect(review.reactivate).toHaveBeenCalledWith(existing)
+    expect(props.addContext.onAdd).not.toHaveBeenCalled()
+    expect(requestIncomingReview).not.toHaveBeenCalled()
+  })
+
+  it('checks only on opt-in submit, shows names, and waits for a decision before saving separately', async () => {
+    const user = userEvent.setup()
+    const existing = { ...milk, key: 'private-key', item: 'טחינה גולמית' }
+    jest.mocked(requestIncomingReview).mockResolvedValue({
+      kind: 'completed', result: { matches: [{ key: existing.key, kind: 'possible_duplicate' }], correctedName: null, category: null }
+    })
+    const { props } = renderControl({ review: { ...review, entries: [existing] } })
+    expect(checkbox()).not.toBeChecked()
+    await user.click(checkbox())
+    await user.type(input(), 'טחינה')
+    expect(requestIncomingReview).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByText(existing.item)).toBeVisible()
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(existing.key)
+    expect(props.addContext.onAdd).not.toHaveBeenCalled()
+    expect(requestIncomingReview).toHaveBeenCalledTimes(1)
+    expect(requestIncomingReview).toHaveBeenCalledWith('list-1', expect.any(String),
+      { name: 'טחינה', listName: null }, 'en', 'uid', expect.any(AbortSignal))
+    await user.click(screen.getByText('shoppingList:unifiedAdd.addDistinct'))
+    expect(props.addContext.onAdd).toHaveBeenCalledWith('טחינה', OTHER_CATEGORY_NAME)
+    expect(enrichItemsWithAi).not.toHaveBeenCalled()
+    expect(checkbox()).not.toBeChecked()
+  })
+
+  it('keeps the draft when AI fails and lets the user explicitly retry without AI', async () => {
+    const user = userEvent.setup()
+    jest.mocked(requestIncomingReview).mockRejectedValue(new Error('offline'))
+    const { props } = renderControl({ review })
+    await user.click(checkbox())
+    await user.type(input(), 'Cheese{Enter}')
+    expect(await screen.findByRole('alert')).toHaveTextContent('shoppingList:unifiedAdd.unavailable')
+    expect(props.addContext.onAdd).not.toHaveBeenCalled()
+    await user.click(checkbox())
+    await user.type(input(), '{Enter}')
+    expect(props.addContext.onAdd).toHaveBeenCalledWith('Cheese', OTHER_CATEGORY_NAME)
+    expect(requestIncomingReview).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['query', 'list', 'contents'])('discards an AI response after the %s changes', async (change) => {
+    const user = userEvent.setup()
+    const pending = deferred<Awaited<ReturnType<typeof requestIncomingReview>>>()
+    jest.mocked(requestIncomingReview).mockReturnValue(pending.promise)
+    const { props, rerender } = renderControl({ review })
+    await user.click(checkbox())
+    await user.type(input(), 'Bread{Enter}')
+    expect(requestIncomingReview).toHaveBeenCalledTimes(1)
+    if (change === 'query') await user.clear(input())
+    if (change === 'list') rerender(<UnifiedGrocerySearchAdd {...props} listId="other" />)
+    if (change === 'contents') rerender(<UnifiedGrocerySearchAdd {...props} review={{ ...review, entries: [purchasedMilk] }} />)
+    await act(async () => pending.resolve({
+      kind: 'completed', result: { matches: [], correctedName: null, category: null }
+    }))
+    expect(props.addContext.onAdd).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

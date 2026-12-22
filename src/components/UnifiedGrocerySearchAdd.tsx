@@ -3,7 +3,7 @@ import { Plus, Search, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { enrichItemsWithAi } from '../client/api/aiItemEnrichment'
 import type { SemanticGroceryMatchResult } from '../client/api/groceries'
-import { useProductIntegrityGuardian } from '../hooks/useProductIntegrityGuardian'
+import { useGroceryAddReview, type AddReviewContext } from './useGroceryAddReview'
 import { OTHER_CATEGORY_NAME } from '../lib/categories'
 import { normalizeName } from '../lib/normalizeName'
 import type { Category, GroceryItem } from '../types'
@@ -21,7 +21,7 @@ type AddContext = {
 
 type UnifiedGrocerySearchAddProps = {
   listId: string
-  guardianListName?: string | null
+  review?: AddReviewContext
   entries: GroceryItem[]
   canEdit: boolean
   localOnly?: boolean
@@ -82,7 +82,7 @@ const localSemanticResult = (
 
 export function UnifiedGrocerySearchAdd({
   listId,
-  guardianListName,
+  review,
   entries,
   canEdit,
   localOnly = false,
@@ -103,28 +103,23 @@ export function UnifiedGrocerySearchAdd({
 
   const trimmed = value.trim()
   const normalized = normalizeName(trimmed)
-  const isBatch = trimmed.includes(',')
+  const names = trimmed.split(',').map((name) => name.trim()).filter(Boolean)
+  const isBatch = names.length > 1
   const localMatches = isBatch || !normalized
     ? []
     : entries.filter((entry) => normalizeName(entry.item).includes(normalized))
   const exactExisting = localMatches.find((entry) => normalizeName(entry.item) === normalized)
-  const guardian = useProductIntegrityGuardian(!localOnly && canEdit && guardianListName !== undefined &&
-    trimmed && !isBatch && !exactExisting && !saving ? {
-      listId,
-      query: trimmed,
-      guardian: { operation: 'add', listName: guardianListName, language: i18n.language === 'en' ? 'en' : 'he' }
-    } : null)
-  const confirmedId = guardian?.action === 'use_existing' &&
-    entries.some(({ key }) => key === guardian.match.existingItemId)
-    ? guardian.match.existingItemId
-    : null
+  const canRestore = review && exactExisting?.bought && !localMatches.some(
+    entry => !entry.bought && normalizeName(entry.item) === normalized
+  )
+  const single = useGroceryAddReview({ review, saving, ...addContext })
 
   useEffect(() => {
     onQueryChange(isBatch ? '' : trimmed)
   }, [isBatch, onQueryChange, trimmed])
 
   const semanticReady = semantic.phase === 'ready' && semantic.query === trimmed
-  const semanticMatchIds = confirmedId ? [confirmedId] : semanticReady && semantic.result.status === 'ok' &&
+  const semanticMatchIds = semanticReady && semantic.result.status === 'ok' &&
     semantic.result.classification !== 'distinct'
     ? semantic.result.matches.map((match) => match.id)
     : []
@@ -216,7 +211,7 @@ export function UnifiedGrocerySearchAdd({
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!trimmed || saving || !canEdit) return
-    const names = trimmed.split(',').map((name) => name.trim()).filter(Boolean)
+    if (!names.length) return
     if (names.length > MAX_BATCH_ITEMS) {
       setError(t('shoppingList:quickAdd.tooManyItems', { max: MAX_BATCH_ITEMS }))
       return
@@ -240,8 +235,8 @@ export function UnifiedGrocerySearchAdd({
     }
     try {
       if (names.length === 1) {
-        if (exactExisting) return
-        await prepareAndAdd(names, assertCurrent)
+        if (exactExisting && !canRestore) return
+        if (!await single.add(names[0], addContext.onAdd, controller.signal)) return
       } else {
         await prepareAndAdd(names, assertCurrent)
       }
@@ -261,7 +256,7 @@ export function UnifiedGrocerySearchAdd({
     }
   }
 
-  const canCreate = canEdit && Boolean(trimmed) && !exactExisting
+  const canCreate = canEdit && names.length > 0 && (!exactExisting || canRestore)
 
   return (
     <div className="unified-grocery-add">
@@ -288,6 +283,7 @@ export function UnifiedGrocerySearchAdd({
             type="button"
             className="unified-grocery-clear"
             onClick={() => {
+              setError(null)
               invalidateSubmission()
               setSaving(false)
               setValue('')
@@ -297,17 +293,22 @@ export function UnifiedGrocerySearchAdd({
             <X aria-hidden="true" size={16} />
           </button>
         )}
-        <button type="submit" disabled={saving || (!isBatch && !canCreate)}>
+        <button type="submit" disabled={saving || !canCreate}>
           <Plus aria-hidden="true" size={17} />
-          <span>{saving ? t('shoppingList:quickAdd.adding') : exactExisting
+          <span>{saving ? t('shoppingList:quickAdd.adding') : canRestore
+            ? t('shoppingList:unifiedAdd.restore') : exactExisting
             ? t('shoppingList:unifiedAdd.showExisting')
             : t('shoppingList:quickAdd.button')}</span>
         </button>
       </form>
-      <div id="unified-grocery-status" className="unified-grocery-status" role="status" aria-live="polite">
-        {guardian?.clarification.question ?? (!confirmedId && semanticReady && semantic.result.status === 'ok' &&
-          semantic.result.classification === 'distinct' && t('shoppingList:unifiedAdd.notFound'))}
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        {!isBatch && !exactExisting && canEdit && single.checkbox}
+        <div id="unified-grocery-status" className="unified-grocery-status" role="status" aria-live="polite">
+          {semanticReady && semantic.result.status === 'ok' &&
+            semantic.result.classification === 'distinct' && t('shoppingList:unifiedAdd.notFound')}
+        </div>
       </div>
+      {single.dialog}
       {error && <div className="quick-add-error" role="alert">{error}</div>}
     </div>
   )

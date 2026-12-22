@@ -15,7 +15,7 @@ import { Link, createFileRoute } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { OTHER_CATEGORY_NAME } from '../lib/categories'
 import { normalizeName } from '../lib/normalizeName'
-import { categorizeItem, getCurrentUserIdToken, sanitizeEmailKey } from '../lib/firebase'
+import { getCurrentUserIdToken, sanitizeEmailKey } from '../lib/firebase'
 import { isChefFoodProduct } from '../lib/chefProducts'
 import { StockUnit } from '../lib/units'
 import { useCategories } from '../hooks/useCategories'
@@ -85,7 +85,7 @@ export function ShoppingListPage() {
     : null
   const activeList = list === suppressedList ? PERMANENT_LIST : list || PERMANENT_LIST
   const listApi = useListApi()
-  const { entries: allEntries, isLoading } = useGroceriesFeed()
+  const { entries: allEntries, isLoading, hasCurrentSnapshot } = useGroceriesFeed()
   const { confirm, prompt, alert } = useDialogService()
   const [selectedEntry, setSelectedEntry] = useState<GroceryItem | null>(null)
   const [restockTarget, setRestockTarget] = useState<{
@@ -257,27 +257,15 @@ export function ShoppingListPage() {
     handleToggleBought(entry)
   }
 
-  const handleQuickAdd = async (name: string, aiCategory?: string) => {
-    if (localMock) {
-      await addGroceryItemUnlessActiveDuplicate({ name, category: aiCategory ?? OTHER_CATEGORY_NAME })
-      return
-    }
-    if (aiCategory) {
-      await addGroceryItemUnlessActiveDuplicate({ name, category: aiCategory })
-      return
-    }
-    let items: { item: string; category: string }[] = []
-    try {
-      items = await categorizeItem(name)
-    } catch {
-      // Categorization is an enhancement; adding to "Other" keeps the quick path reliable.
-    }
-    if (items.length === 0) items = [{ item: name, category: OTHER_CATEGORY_NAME }]
-
-    for (const item of items) {
-      await addGroceryItemUnlessActiveDuplicate({ name: item.item, category: item.category })
-    }
+  const actorUid = !localMock && user && 'uid' in user && typeof user.uid === 'string' ? user.uid : null
+  const addScope = JSON.stringify([actorUid, semanticListId, activeList])
+  const canAdd = canEdit && !isLoading && hasCurrentSnapshot !== false
+  const review = {
+    actorUid, listId: semanticListId, listName: activeList, entries: visibleEntries,
+    reactivate: async (entry: GroceryItem) => listApi.setBought(entry, false, user)
   }
+  const handleQuickAdd = (name: string, category = OTHER_CATEGORY_NAME) =>
+    addGroceryItemUnlessActiveDuplicate({ name, category })
 
   // Drag-and-drop re-categorization (desktop/tablet, native HTML5 DnD). The item's
   // effective category is what it's grouped under (its own category if still valid,
@@ -463,9 +451,10 @@ export function ShoppingListPage() {
             <div className="shopping-composer">
               <UnifiedGrocerySearchAdd
                 listId={semanticListId}
-                guardianListName={!localMock && user ? activeList : undefined}
+                key={addScope}
+                review={review}
                 entries={visibleEntries}
-                canEdit={canEdit}
+                canEdit={canAdd}
                 localOnly={localMock}
                 addContext={{
                   categories,
@@ -478,6 +467,7 @@ export function ShoppingListPage() {
               />
               <button
                 className="detailed-add"
+                disabled={!canAdd}
                 onClick={() => {
                   setAddModalInitialName(undefined)
                   setShowAddGrocery(true)
@@ -619,11 +609,12 @@ export function ShoppingListPage() {
         />
       )}
 
-      {showAddGrocery && (
+      {showAddGrocery && canAdd && (
         <GroceryItemModal
           listName={activeList}
           initialName={addModalInitialName}
-          guardianListId={!localMock && user ? semanticListId : undefined}
+          key={addScope}
+          review={review}
           categories={categories}
           onClose={() => {
             setShowAddGrocery(false)
