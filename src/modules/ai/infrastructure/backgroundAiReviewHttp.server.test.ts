@@ -653,6 +653,38 @@ it('groups singular and plural Hebrew pickles and keeps the fresh cucumber after
   expect(Object.keys(test.household.groceries).sort()).toEqual(['fresh', 'one'])
 })
 
+it('rejects conflicting AI groups but keeps the confirmed tomato match', async () => {
+  const test = setup('editor')
+  Object.assign(test.household.groceries, {
+    cherry: { item: 'עגבניות שרי', bought: true, list_name: null },
+    fresh: { item: 'מלפפון', bought: false, list_name: null },
+    one: { item: 'עגבנייה', bought: true, list_name: null },
+    pickle: { item: 'מלפפון חמוץ', bought: false, list_name: null },
+    two: { item: 'עגבניות', bought: false, list_name: null }
+  })
+  const items = Object.entries(test.household.groceries).map(([key, item]) => ({ key, ...item }))
+  const reviewVersion = createHash('sha256').update(JSON.stringify(backgroundReviewItems(items))).digest('hex')
+  // The model groups cherry with both tomatoes and a fresh cucumber with a pickle.
+  const proposal = { ...result, duplicates: [
+    { keepKey: '1', removeKeys: ['3', '5'], reason: 'Same tomatoes' },
+    { keepKey: '2', removeKeys: ['4'], reason: 'Same cucumbers' }
+  ] }
+  const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(proposal) } }] })
+  test.analyze.mockImplementationOnce((key, products, language, signal) => reviewWithOpenAI(key, products, language, signal, send))
+
+  const scan = await test.request('POST', { version: reviewVersion, language: 'he' })
+  expect(scan.status).toBe(200)
+  const { result: { duplicates } } = await scan.json()
+  expect(duplicates).toEqual([{ keepKey: 'one', removeKeys: ['two'], reason: expect.any(String) }])
+  expect(test.listTransaction).not.toHaveBeenCalled()
+
+  const apply = await test.request('PUT', {
+    version: reviewVersion, actorUid: 'editor', operationId, removals: duplicates[0].removeKeys, renames: []
+  })
+  expect(apply.status).toBe(200)
+  expect(Object.keys(test.household.groceries).sort()).toEqual(['cherry', 'fresh', 'one', 'pickle'])
+})
+
 it('protects distinct brands within a newly reviewed named sublist', async () => {
   const test = setup('editor')
   Object.assign(test.household.groceries, {

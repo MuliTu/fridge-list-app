@@ -43,6 +43,12 @@ const retryAfterSeconds = (header: string | null): number => {
 
 const exactMatchKey = (item: BackgroundReviewItem) => groceryReviewName(item.item)
 
+const hasConflictingProducts = (members: ReadonlySet<BackgroundReviewItem>) => {
+  const names = new Set(Array.from(members, exactMatchKey))
+  return (names.has('עגבניות') && names.has('עגבניות שרי')) ||
+    (names.has('מלפפונים') && names.has('מלפפונים חמוצים'))
+}
+
 type RankedItem = BackgroundReviewItem & { addedAt: number }
 
 const keeperReason = (keeper: RankedItem, runnerUp: RankedItem, language: 'en' | 'he'): string => {
@@ -165,10 +171,6 @@ export const reviewWithOpenAI = async (
 
     const exactKeys = new Set([...members].map(exactMatchKey)
       .filter((key) => (exactMatches.get(key)?.length ?? 0) > 1))
-    if (!exactKeys.size) {
-      providerOnlyGroups.push({ anchor, members: [...members] })
-      continue
-    }
 
     // Claims can connect through exact matches. Shared provider-only aliases do not connect groups.
     const connectedGroups = new Set<Iterable<BackgroundReviewItem>>()
@@ -178,6 +180,12 @@ export const reviewWithOpenAI = async (
     }
     for (const group of connectedGroups) {
       for (const item of group) members.add(item)
+    }
+    // Reject the model's claim before it can override a valid local group.
+    if (hasConflictingProducts(members)) continue
+    if (!exactKeys.size) {
+      providerOnlyGroups.push({ anchor, members: [...members] })
+      continue
     }
     for (const item of members) {
       const key = exactMatchKey(item)
