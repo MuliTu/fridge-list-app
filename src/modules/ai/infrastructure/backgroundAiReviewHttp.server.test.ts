@@ -627,6 +627,32 @@ it.each([
   ])
 })
 
+it('groups singular and plural Hebrew pickles and keeps the fresh cucumber after confirmation', async () => {
+  const test = setup('editor')
+  Object.assign(test.household.groceries, {
+    one: { item: 'מלפפון חמוץ', bought: false, list_name: null },
+    two: { item: 'מלפפונים חמוצים', bought: false, list_name: 'טיול' },
+    fresh: { item: 'מלפפון', bought: false, list_name: null }
+  })
+  const items = Object.entries(test.household.groceries).map(([key, item]) => ({ key, ...item }))
+  const reviewVersion = createHash('sha256').update(JSON.stringify(backgroundReviewItems(items))).digest('hex')
+  // The provider suggests nothing. The whole-name dictionary must find the pair.
+  const send = async () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(result) } }] })
+  test.analyze.mockImplementationOnce((key, products, language, signal) => reviewWithOpenAI(key, products, language, signal, send))
+
+  const scan = await test.request('POST', { version: reviewVersion, language: 'he' })
+  expect(scan.status).toBe(200)
+  const { result: { duplicates } } = await scan.json()
+  expect(duplicates).toEqual([{ keepKey: 'one', removeKeys: ['two'], reason: expect.any(String) }])
+  expect(test.listTransaction).not.toHaveBeenCalled()
+
+  const apply = await test.request('PUT', {
+    version: reviewVersion, actorUid: 'editor', operationId, removals: duplicates[0].removeKeys, renames: []
+  })
+  expect(apply.status).toBe(200)
+  expect(Object.keys(test.household.groceries).sort()).toEqual(['fresh', 'one'])
+})
+
 it('protects distinct brands within a newly reviewed named sublist', async () => {
   const test = setup('editor')
   Object.assign(test.household.groceries, {
